@@ -30,7 +30,36 @@ namespace AutoSmeltInBag
         [HarmonyPatch(typeof(GameMain), nameof(GameMain.End))]
         private static void GameMain_End_Postfix()
         {
+            AutoSmeltPlugin.Instance?.InventoryBar?.OnSaveEnded();
             AutoSmeltPlugin.Instance?.Engine?.ResetForSaveChange("已退出当前存档");
+        }
+
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(UIInventoryWindow), "_OnOpen")]
+        private static void UIInventoryWindow_OnOpen_Postfix(UIInventoryWindow __instance)
+        {
+            AutoSmeltPlugin.Instance?.InventoryBar?.OnInventoryOpened(__instance);
+        }
+
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(UIInventoryWindow), "_OnClose")]
+        private static void UIInventoryWindow_OnClose_Postfix()
+        {
+            AutoSmeltPlugin.Instance?.InventoryBar?.OnInventoryClosed();
+        }
+
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(UIInventoryWindow), "_OnDestroy")]
+        private static void UIInventoryWindow_OnDestroy_Postfix()
+        {
+            AutoSmeltPlugin.Instance?.InventoryBar?.Destroy();
+        }
+
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(GameHistoryData), nameof(GameHistoryData.UnlockRecipe))]
+        private static void GameHistoryData_UnlockRecipe_Postfix()
+        {
+            AutoSmeltPlugin.Instance?.InventoryBar?.OnRecipeUnlocked();
         }
     }
 }

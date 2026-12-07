@@ -12,6 +12,7 @@ namespace AutoSmeltInBag
         public SmeltRecipeCatalog Catalog { get; private set; }
         public SmeltTelemetry Telemetry { get; private set; }
         public AutoSmeltEngine Engine { get; private set; }
+        public AutoSmeltInventoryBar InventoryBar { get; private set; }
         public AutoSmeltDebugPanel DebugPanel { get; private set; }
 
         private Harmony _harmony;
@@ -24,6 +25,7 @@ namespace AutoSmeltInBag
             Catalog = new SmeltRecipeCatalog();
             Telemetry = new SmeltTelemetry(Logger, () => PluginConfig.EchoLogsToConsole.Value);
             Engine = new AutoSmeltEngine(PluginConfig, Catalog, Telemetry, Logger);
+            InventoryBar = new AutoSmeltInventoryBar(Engine, Logger);
             DebugPanel = new AutoSmeltDebugPanel(Engine);
 
             _harmony = new Harmony(PluginInfo.PLUGIN_GUID);
@@ -32,7 +34,9 @@ namespace AutoSmeltInBag
             // If LDB was already preloaded before plugin Awake (e.g., hot reload), build catalog immediately
             Engine.EnsureCatalogInitialized();
 
-            Logger.LogInfo($"{PluginInfo.PLUGIN_NAME} v{PluginInfo.PLUGIN_VERSION} initialized. Press F9 in-game for control panel.");
+            Logger.LogInfo(
+                $"{PluginInfo.PLUGIN_NAME} v{PluginInfo.PLUGIN_VERSION} initialized. " +
+                "Open Inventory (E) to use the embedded Portable Smelter bar.");
         }
 
         private void Update()
@@ -47,6 +51,7 @@ namespace AutoSmeltInBag
 
         private void OnDestroy()
         {
+            InventoryBar?.Destroy();
             _harmony?.UnpatchSelf();
             if (ReferenceEquals(Instance, this))
             {

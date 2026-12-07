@@ -1,8 +1,8 @@
 {
   "name": "AutoSmeltInBag",
-  "version_number": "0.1.0",
+  "version_number": "2.0.0",
   "website_url": "https://github.com/ikbclxx/AutoSmeltInBag",
-  "description": "背包便携熔炉：后台自动将伊卡洛斯背包中的矿石按已解锁配方冶炼为金属块/钢材，不占用手搓队列，支持增产继承、20%低电保护与满包防吞物回滚。",
+  "description": "背包便携熔炉 v2.0：原版质感背包底部抽屉式 UGUI 控制栏，后台自动冶炼矿石为金属块/钢材，支持增产继承、20%低电保护、右键无损暂停与满包回滚。",
   "dependencies": [
     "xiaoye97-BepInEx-5.4.17"
   ]

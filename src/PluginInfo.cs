@@ -4,6 +4,6 @@ namespace AutoSmeltInBag
     {
         public const string PLUGIN_GUID = "com.autosmeltinbag.dsp";
         public const string PLUGIN_NAME = "AutoSmeltInBag";
-        public const string PLUGIN_VERSION = "0.1.0";
+        public const string PLUGIN_VERSION = "2.0.0";
     }
 }

@@ -30,6 +30,10 @@ namespace AutoSmeltInBag
         private readonly List<OreBatchSummary> _scanSummaries = new List<OreBatchSummary>(8);
         private readonly HashSet<string> _loggedFallbacks = new HashSet<string>();
         private readonly HashSet<int> _loggedFullBagOres = new HashSet<int>();
+        private readonly HashSet<int> _seenOreIdsInSave = new HashSet<int>();
+
+        public event Action OnLowEnergyLockChanged;
+        public event Action OnSeenOresChanged;
 
         private int _tickCounter;
         private int _oreRotationOffset;
@@ -111,13 +115,64 @@ namespace AutoSmeltInBag
         {
             _tickCounter = 0;
             _oreRotationOffset = 0;
+            bool prevLock = _wasLowEnergyLocked;
             _wasLowEnergyLocked = false;
             _loggedFallbacks.Clear();
             _loggedFullBagOres.Clear();
+            _seenOreIdsInSave.Clear();
             _telemetry.ResetSessionTelemetry();
+            if (prevLock)
+            {
+                OnLowEnergyLockChanged?.Invoke();
+            }
             if (!string.IsNullOrEmpty(reason))
             {
                 _telemetry.AddLog("系统", reason);
+            }
+        }
+
+        public bool HasSeenOreInCurrentSave(int oreItemId)
+        {
+            return _seenOreIdsInSave.Contains(oreItemId);
+        }
+
+        public bool RecordSeenOresFromPackage(StorageComponent pkg)
+        {
+            if (pkg == null || !_catalog.IsInitialized)
+                return false;
+
+            bool changed = false;
+            for (int i = 0; i < _catalog.Groups.Count; i++)
+            {
+                int oreId = _catalog.Groups[i].OreItemId;
+                if (!_seenOreIdsInSave.Contains(oreId) && pkg.GetItemCount(oreId) > 0)
+                {
+                    _seenOreIdsInSave.Add(oreId);
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                OnSeenOresChanged?.Invoke();
+            }
+
+            return changed;
+        }
+
+        public void SyncLiveLowEnergyState(Player player)
+        {
+            Mecha mecha = player?.mecha;
+            if (mecha == null)
+                return;
+
+            bool useEnergy = _config.UseMechaEnergy.Value;
+            bool locked = useEnergy && mecha.coreEnergyCap > 0 && mecha.coreEnergy <= mecha.coreEnergyCap * LowEnergyReserveRatio;
+            if (_telemetry.IsLowEnergyLocked != locked)
+            {
+                _telemetry.IsLowEnergyLocked = locked;
+                _wasLowEnergyLocked = locked;
+                OnLowEnergyLockChanged?.Invoke();
             }
         }
 
@@ -252,6 +307,12 @@ namespace AutoSmeltInBag
                 for (int offset = 0; offset < groupCount; offset++)
                 {
                     OreSmeltGroup group = _catalog.Groups[(startIdx + offset) % groupCount];
+                    int oreCountInBag = pkg.GetItemCount(group.OreItemId);
+                    if (oreCountInBag > 0 && _seenOreIdsInSave.Add(group.OreItemId))
+                    {
+                        OnSeenOresChanged?.Invoke();
+                    }
+
                     int configuredTarget = _config.GetConfiguredTargetOutput(group);
 
                     SmeltOption option = _catalog.ResolveEffectiveOption(
@@ -418,9 +479,14 @@ namespace AutoSmeltInBag
                         $"{s.ConsumedCount}x{SmeltRecipeCatalog.GetItemName(s.OreItemId)} -> {s.ProducedCount}x{SmeltRecipeCatalog.GetItemName(s.OutputItemId)}{incInfo}{energyInfo}");
                 }
 
+                bool prevLock = _telemetry.IsLowEnergyLocked;
                 bool isNowLowEnergyLocked = useEnergy && (hitLowEnergyLock || mecha.coreEnergy <= reserveFloor);
                 _telemetry.IsLowEnergyLocked = isNowLowEnergyLocked;
                 _wasLowEnergyLocked = isNowLowEnergyLocked;
+                if (prevLock != isNowLowEnergyLocked)
+                {
+                    OnLowEnergyLockChanged?.Invoke();
+                }
                 _telemetry.ActiveFallbackCount = activeFallbackCount;
                 _telemetry.LastBatchesExecuted = totalBatchesThisScan;
 

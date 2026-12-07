@@ -9,6 +9,7 @@ namespace AutoSmeltInBag
 
         private readonly ConfigFile _configFile;
         private readonly Dictionary<int, ConfigEntry<int>> _oreTargetEntries = new Dictionary<int, ConfigEntry<int>>();
+        private readonly Dictionary<int, ConfigEntry<bool>> _oreEnabledEntries = new Dictionary<int, ConfigEntry<bool>>();
 
         public ConfigEntry<bool> Enabled { get; }
         public ConfigEntry<bool> UseMechaEnergy { get; }
@@ -63,11 +64,13 @@ namespace AutoSmeltInBag
                 true,
                 "若玩家位于拥有工厂的星球，是否将便携熔炉的产耗同步记录至当前星球生产统计。");
 
+            // v2.0: F9 diagnostic IMGUI panel is retired and defaults to false.
+            // Only listens to F9 when explicitly enabled in config.
             EnableDiagnosticPanel = configFile.Bind(
-                "UI",
-                "EnableControlPanel",
-                true,
-                "是否允许按 F9 打开便携熔炉控制与日志面板。");
+                "Diagnostics",
+                "EnableDiagnosticPanel",
+                false,
+                "是否允许按 F9 打开旧版只读诊断与日志浮窗（v2.0 起默认关闭，日常请直接使用背包顶部控制栏）。");
 
             EchoLogsToConsole = configFile.Bind(
                 "Logging",
@@ -87,43 +90,122 @@ namespace AutoSmeltInBag
                 if (_oreTargetEntries.ContainsKey(group.OreItemId))
                     continue;
 
-                int defaultValue = group.DefaultEnabled ? group.DefaultPrimaryOutputId : 0;
-                ConfigEntry<int> entry = _configFile.Bind(
+                ConfigEntry<int> targetEntry = _configFile.Bind(
                     "OreTargets",
                     group.ConfigKey,
                     UnsetSentinel,
-                    $"原矿 [{group.OreName}({group.OreItemId})] 的目标产物 ItemID；0 表示暂停，-1 表示使用默认值({defaultValue})。");
+                    $"原矿 [{group.OreName}({group.OreItemId})] 的目标产物 ItemID（默认 {group.DefaultPrimaryOutputId}）。");
 
-                if (entry.Value == UnsetSentinel)
+                string enabledKey = group.ConfigKey.Replace("Target_", "Enabled_");
+                ConfigEntry<bool> enabledEntry = _configFile.Bind(
+                    "OreEnabled",
+                    enabledKey,
+                    group.DefaultEnabled,
+                    $"原矿 [{group.OreName}({group.OreItemId})] 是否启用自动熔炼（暂停时不丢失目标产物分支）。");
+
+                // Migrate v1 config where 0 meant paused
+                if (targetEntry.Value == 0)
                 {
-                    entry.Value = defaultValue;
+                    enabledEntry.Value = false;
+                    targetEntry.Value = group.DefaultPrimaryOutputId;
+                }
+                else if (targetEntry.Value == UnsetSentinel)
+                {
+                    targetEntry.Value = group.DefaultPrimaryOutputId;
                 }
 
-                _oreTargetEntries[group.OreItemId] = entry;
+                _oreTargetEntries[group.OreItemId] = targetEntry;
+                _oreEnabledEntries[group.OreItemId] = enabledEntry;
             }
         }
 
-        public int GetConfiguredTargetOutput(OreSmeltGroup group)
+        public bool IsOreEnabled(OreSmeltGroup group)
+        {
+            if (group == null)
+                return false;
+
+            if (_oreEnabledEntries.TryGetValue(group.OreItemId, out ConfigEntry<bool> entry))
+                return entry.Value;
+
+            return group.DefaultEnabled;
+        }
+
+        public void SetOreEnabled(int oreItemId, bool enabled)
+        {
+            if (_oreEnabledEntries.TryGetValue(oreItemId, out ConfigEntry<bool> entry))
+            {
+                if (entry.Value != enabled)
+                {
+                    entry.Value = enabled;
+                    _configFile.Save();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Returns the preferred target OutputItemId (always > 0 even while paused, preserving branch choice).
+        /// </summary>
+        public int GetPreferredTargetOutput(OreSmeltGroup group)
         {
             if (group == null)
                 return 0;
 
             if (_oreTargetEntries.TryGetValue(group.OreItemId, out ConfigEntry<int> entry))
             {
-                if (entry.Value == UnsetSentinel)
-                    return group.DefaultEnabled ? group.DefaultPrimaryOutputId : 0;
-                return entry.Value;
+                if (entry.Value > 0)
+                    return entry.Value;
             }
 
-            return group.DefaultEnabled ? group.DefaultPrimaryOutputId : 0;
+            return group.DefaultPrimaryOutputId;
+        }
+
+        /// <summary>
+        /// Returns the active target OutputItemId, or 0 if this ore is currently paused.
+        /// </summary>
+        public int GetConfiguredTargetOutput(OreSmeltGroup group)
+        {
+            if (group == null || !IsOreEnabled(group))
+                return 0;
+
+            return GetPreferredTargetOutput(group);
+        }
+
+        public void SelectTargetAndEnable(int oreItemId, int outputItemId)
+        {
+            bool dirty = false;
+            if (outputItemId > 0 && _oreTargetEntries.TryGetValue(oreItemId, out ConfigEntry<int> targetEntry))
+            {
+                if (targetEntry.Value != outputItemId)
+                {
+                    targetEntry.Value = outputItemId;
+                    dirty = true;
+                }
+            }
+
+            if (_oreEnabledEntries.TryGetValue(oreItemId, out ConfigEntry<bool> enabledEntry))
+            {
+                if (!enabledEntry.Value)
+                {
+                    enabledEntry.Value = true;
+                    dirty = true;
+                }
+            }
+
+            if (dirty)
+            {
+                _configFile.Save();
+            }
         }
 
         public void SetConfiguredTargetOutput(int oreItemId, int outputItemId)
         {
-            if (_oreTargetEntries.TryGetValue(oreItemId, out ConfigEntry<int> entry))
+            if (outputItemId <= 0)
             {
-                entry.Value = outputItemId;
-                _configFile.Save();
+                SetOreEnabled(oreItemId, false);
+            }
+            else
+            {
+                SelectTargetAndEnable(oreItemId, outputItemId);
             }
         }
     }
